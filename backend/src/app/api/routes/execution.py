@@ -3,6 +3,7 @@ from typing import Annotated, Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from ...db.session import get_db
 from ...models.account import Account
@@ -18,7 +19,7 @@ async def get_execution_status(
     """
     Get execution status and active positions for an account.
     """
-    stmt = select(Account).where(Account.id == account_id)
+    stmt = select(Account).options(selectinload(Account.positions)).where(Account.id == account_id)
     result = await db.execute(stmt)
     account = result.scalar_one_or_none()
 

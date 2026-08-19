@@ -1,3 +1,4 @@
+import uuid
 from typing import Any, Dict, Optional
 
 from sqlalchemy import select
@@ -52,7 +53,7 @@ class PaperExecutionAdapter(ExecutionAdapter):
             average_price=price,
             status="filled",
             total_cost=price * quantity,
-            exchange_order_id=f"paper_ord_{symbol}_{int(klines[0][0])}",
+            exchange_order_id=f"paper_ord_{symbol}_{int(klines[0][0])}_{uuid.uuid4().hex[:8]}",
         )
         db.add(primary_order)
 
@@ -66,7 +67,7 @@ class PaperExecutionAdapter(ExecutionAdapter):
             price=price,
             total_cost=total_cost,
             commission=0.0,
-            exchange_trade_id=f"paper_trd_{symbol}_{int(klines[0][0])}",
+            exchange_trade_id=f"paper_trd_{symbol}_{int(klines[0][0])}_{uuid.uuid4().hex[:8]}",
             order=primary_order,
         )
         db.add(trade)
@@ -176,6 +177,14 @@ class PaperExecutionAdapter(ExecutionAdapter):
                 position.entry_price = new_entry_price
                 position.current_price = trade.price
                 position.current_value = new_quantity * trade.price
+                position.unrealized_pnl = (
+                    (trade.price - new_entry_price) * new_quantity
+                    if trade_side == "long"
+                    else (new_entry_price - trade.price) * new_quantity
+                )
+                position.unrealized_pnl_percent = (
+                    position.unrealized_pnl / new_entry_value * 100 if new_entry_value != 0 else 0.0
+                )
 
                 trade.position = position
                 return position
@@ -184,6 +193,7 @@ class PaperExecutionAdapter(ExecutionAdapter):
             else:
                 if trade.quantity <= position.quantity:
                     # Reducing
+                    closed_quantity = trade.quantity
                     position.quantity -= trade.quantity
                     # Entry price stays same for remaining portion
                     position.entry_value = position.quantity * position.entry_price
@@ -193,6 +203,32 @@ class PaperExecutionAdapter(ExecutionAdapter):
 
                     position.current_price = trade.price
                     position.current_value = position.quantity * trade.price
+
+                    # Calculate realized PnL for the closed portion
+                    if position.side == "long":
+                        realized_pnl = (trade.price - position.entry_price) * closed_quantity
+                    else:
+                        realized_pnl = (position.entry_price - trade.price) * closed_quantity
+                    cost_basis = position.entry_price * closed_quantity
+                    trade.pnl = realized_pnl
+                    trade.pnl_percent = realized_pnl / cost_basis * 100 if cost_basis != 0 else 0.0
+                    trade.roi = trade.pnl_percent
+
+                    # Recompute unrealized PnL for remaining position
+                    if position.quantity > 0:
+                        if position.side == "long":
+                            position.unrealized_pnl = (
+                                trade.price - position.entry_price
+                            ) * position.quantity
+                        else:
+                            position.unrealized_pnl = (
+                                position.entry_price - trade.price
+                            ) * position.quantity
+                        position.unrealized_pnl_percent = (
+                            position.unrealized_pnl / position.entry_value * 100
+                            if position.entry_value != 0
+                            else 0.0
+                        )
 
                     trade.position = position
 
@@ -204,31 +240,40 @@ class PaperExecutionAdapter(ExecutionAdapter):
 
                 else:
                     # Close current
+                    closed_quantity = position.quantity
                     remaining_qty = trade.quantity - position.quantity
                     position.quantity = 0
                     position.status = "closed"
                     position.current_price = trade.price
                     position.current_value = 0
 
+                    # Calculate realized PnL for the closed portion
+                    if position.side == "long":
+                        realized_pnl = (trade.price - position.entry_price) * closed_quantity
+                    else:
+                        realized_pnl = (position.entry_price - trade.price) * closed_quantity
+                    cost_basis = position.entry_price * closed_quantity
+                    trade.pnl = realized_pnl
+                    trade.pnl_percent = realized_pnl / cost_basis * 100 if cost_basis != 0 else 0.0
+                    trade.roi = trade.pnl_percent
+
                     trade.position = position
 
                     # Open new for remainder
-                    if remaining_qty > 0:
-                        new_pos = Position(
-                            account_id=account_id,
-                            symbol=symbol,
-                            side=trade_side,  # New side
-                            quantity=remaining_qty,
-                            entry_price=trade.price,
-                            entry_value=remaining_qty * trade.price,
-                            current_price=trade.price,
-                            current_value=remaining_qty * trade.price,
-                            unrealized_pnl=0.0,
-                            unrealized_pnl_percent=0.0,
-                            status="open",
-                        )
-                        db.add(new_pos)
-                        # We can't easily link trade to TWO positions.
-                        # For now, link to the closed one as primary impact.
-                        return new_pos
-                    return position
+                    new_pos = Position(
+                        account_id=account_id,
+                        symbol=symbol,
+                        side=trade_side,  # New side
+                        quantity=remaining_qty,
+                        entry_price=trade.price,
+                        entry_value=remaining_qty * trade.price,
+                        current_price=trade.price,
+                        current_value=remaining_qty * trade.price,
+                        unrealized_pnl=0.0,
+                        unrealized_pnl_percent=0.0,
+                        status="open",
+                    )
+                    db.add(new_pos)
+                    # We can't easily link trade to TWO positions.
+                    # For now, link to the closed one as primary impact.
+                    return new_pos

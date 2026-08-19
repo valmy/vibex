@@ -97,7 +97,8 @@ class ExecutionService:
             return {"status": "error", "reason": "adapter_no_client"}
 
         remote_positions = await adapter.client.fetch_positions()
-        remote_map = {p["symbol"]: p for p in remote_positions if float(p.get("size", 0)) != 0}
+        remote_positions = remote_positions or []
+        remote_map = {p.get("symbol"): p for p in remote_positions if float(p.get("size", 0)) != 0}
 
         stmt = select(Position).where(Position.account_id == account.id, Position.status == "open")
         result = await db.execute(stmt)
@@ -112,20 +113,25 @@ class ExecutionService:
                 actions.append(f"Closed local position for {local_pos.symbol}")
             else:
                 remote_pos = remote_map.pop(local_pos.symbol)
-                local_pos.quantity = abs(float(remote_pos["size"]))
-                local_pos.entry_price = float(remote_pos["entryPrice"])
+                local_pos.quantity = abs(float(remote_pos.get("size", 0)))
+                local_pos.entry_price = float(remote_pos.get("entryPrice", 0))
+                local_pos.entry_value = local_pos.quantity * local_pos.entry_price
+                local_pos.current_price = local_pos.entry_price
+                local_pos.current_value = local_pos.quantity * local_pos.entry_price
                 actions.append(f"Updated local position for {local_pos.symbol}")
 
         for symbol, remote_pos in remote_map.items():
+            size = abs(float(remote_pos.get("size", 0)))
+            entry_price = float(remote_pos.get("entryPrice", 0))
             new_pos = Position(
                 account_id=account.id,
                 symbol=symbol,
-                side="long" if float(remote_pos["size"]) > 0 else "short",
-                quantity=abs(float(remote_pos["size"])),
-                entry_price=float(remote_pos["entryPrice"]),
-                entry_value=abs(float(remote_pos["size"])) * float(remote_pos["entryPrice"]),
-                current_price=float(remote_pos["entryPrice"]),
-                current_value=abs(float(remote_pos["size"])) * float(remote_pos["entryPrice"]),
+                side="long" if float(remote_pos.get("size", 0)) > 0 else "short",
+                quantity=size,
+                entry_price=entry_price,
+                entry_value=size * entry_price,
+                current_price=entry_price,
+                current_value=size * entry_price,
                 unrealized_pnl=0.0,
                 unrealized_pnl_percent=0.0,
                 status="open",

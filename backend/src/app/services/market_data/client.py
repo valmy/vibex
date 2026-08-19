@@ -229,14 +229,16 @@ class AsterClient:
                     if stop_price is not None:
                         kwargs["stopPrice"] = stop_price
                     if reduce_only:
-                        kwargs["reduceOnly"] = "true"
+                        kwargs["reduceOnly"] = True
 
                     if hasattr(client, "new_order"):
                         return client.new_order(**kwargs)
                     elif hasattr(client, "order"):
                         return client.order(**kwargs)
                     else:
-                        return client.new_order(**kwargs)
+                        raise NotImplementedError(
+                            "Client does not support order placement (no new_order or order method)"
+                        )
 
                 except Exception as e:
                     logger.error(f"Error placing order in thread: {e}", exc_info=True)
@@ -270,8 +272,9 @@ class AsterClient:
                     elif hasattr(client, "positions"):
                         return client.positions()
                     else:
-                        # Default guess for Hyperliquid/Aster fork
-                        return client.account_position()
+                        raise NotImplementedError(
+                            "Client does not support position fetching (no account_position or positions method)"
+                        )
                 except Exception as e:
                     logger.error(f"Error fetching positions in thread: {e}", exc_info=True)
                     raise

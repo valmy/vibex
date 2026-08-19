@@ -676,6 +676,7 @@ class DecisionEngine:
 
                     except Exception as e:
                         logger.error(f"Execution failed for {asset_decision.asset}: {e}")
+                        await db.rollback()
 
     async def batch_decisions(
         self,

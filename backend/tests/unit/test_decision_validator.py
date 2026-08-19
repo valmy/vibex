@@ -1400,9 +1400,9 @@ class TestRiskPerTradeValidation:
 
         result = await validator.validate_decision(decision, sample_trading_context)
 
-        assert not any("exceeds strategy limit" in error for error in result.errors), (
-            f"Risk per trade check failed: {result.errors}"
-        )
+        assert not any(
+            "exceeds strategy limit" in error for error in result.errors
+        ), f"Risk per trade check failed: {result.errors}"
 
     @pytest.mark.asyncio
     async def test_smaller_allocation_with_wide_sl_fails(self, validator, sample_trading_context):
@@ -1564,6 +1564,6 @@ class TestRiskPerTradeValidation:
 
         result = await validator.validate_decision(decision, sample_trading_context)
 
-        assert not any("exceeds strategy limit" in error for error in result.errors), (
-            f"Risk per trade check failed: {result.errors}"
-        )
+        assert not any(
+            "exceeds strategy limit" in error for error in result.errors
+        ), f"Risk per trade check failed: {result.errors}"
